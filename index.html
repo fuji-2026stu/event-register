@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#123f3a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="イベントレジ">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="icon" href="data:,">
+<title>イベント用レジ</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN",
+      "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Segoe UI", sans-serif;
+    background: #22312e;
+    color: #17211e;
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button, input { font: inherit; }
+  button {
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: pointer;
+    border: none;
+    background: none;
+    color: inherit;
+  }
+  button:active { transform: scale(.97); }
+  button:disabled { cursor: default; }
+  button:disabled:active { transform: none; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  #app {
+    height: 100dvh;
+    max-width: 860px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-rows: minmax(0, 24fr) minmax(0, 76fr);
+    background: #eef2f0;
+    box-shadow: 0 0 40px rgba(0,0,0,.35);
+  }
+
+  /* ---------- お客様用（180度反転） ---------- */
+  #customer {
+    background: #123f3a;
+    color: #f2f7f5;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    position: relative;
+  }
+  #customer::after {
+    content: "";
+    position: absolute; left: 0; right: 0; bottom: 0; height: 6px;
+    background: repeating-linear-gradient(90deg, #e8b64c 0 26px, #123f3a 26px 38px);
+    opacity: .85;
+  }
+  #customerInner {
+    transform: rotate(180deg);
+    text-align: center;
+    padding: 10px 20px;
+    width: 100%;
+  }
+  #custLabel {
+    font-size: clamp(15px, 2.6vmin, 22px);
+    letter-spacing: .35em;
+    text-indent: .35em;
+    color: #a9cdc4;
+    font-weight: 700;
+  }
+  #custTotal {
+    font-size: clamp(50px, 11dvh, 110px);
+    font-weight: 800;
+    line-height: 1.08;
+    letter-spacing: .01em;
+  }
+  #custPeople {
+    font-size: clamp(17px, 3.4vmin, 30px);
+    font-weight: 700;
+    color: #dcebe6;
+    min-height: 1.4em;
+  }
+  #custPeople .sep { color: #6f9a90; margin: 0 .45em; font-weight: 400; }
+
+  /* ---------- 店員用 ---------- */
+  #staff {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(5px, 1dvh, 10px);
+    padding: clamp(7px, 1.3dvh, 14px) clamp(10px, 2.4vmin, 22px) clamp(7px, 1.3dvh, 14px) clamp(46px, 7vmin, 56px);
+    padding-bottom: max(clamp(7px, 1.3dvh, 14px), env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+    min-height: 0;
+  }
+  #staffHead {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    
+  }
+  #staffHead h1 { font-size: clamp(15px, 2.4vmin, 20px); font-weight: 800; letter-spacing: .12em; }
+  #storageNote { font-size: 12px; color: #5c6f68; white-space: nowrap; }
+  #storageNote.warn { color: #b3541e; font-weight: 700; }
+
+  /* 人数 */
+  #people { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(8px, 1.6vmin, 14px); }
+  .person {
+    background: #fff; border-radius: 16px;
+    padding: clamp(6px, 1.1dvh, 12px) clamp(8px, 1.4vmin, 14px);
+    box-shadow: 0 1px 4px rgba(18,63,58,.10);
+  }
+  .person .who { display: flex; align-items: baseline; gap: 8px; }
+  .person .who b { font-size: clamp(19px, 3.4vmin, 28px); }
+  .person .price { color: #5c6f68; font-weight: 700; font-size: clamp(13px, 2.2vmin, 17px); }
+  .person.adult .who b { color: #9a6414; }
+  .person.child .who b { color: #1d6fa8; }
+  .stepper { display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; margin-top: 4px; }
+  .stepBtn {
+    width: 56px; height: clamp(44px, 6dvh, 60px);
+    border-radius: 14px; font-size: 30px; font-weight: 700; line-height: 1;
+    display: grid; place-items: center;
+  }
+  .adult .stepBtn { background: #f7e8cd; color: #8a5a10; }
+  .child .stepBtn { background: #d9ecf7; color: #175d8c; }
+  .stepBtn:disabled { opacity: .35; }
+  .count { text-align: center; font-size: clamp(30px, 5.4dvh, 48px); font-weight: 800; line-height: 1.1; }
+  .count small { font-size: .42em; font-weight: 700; color: #5c6f68; margin-left: 2px; }
+
+  /* 合計・お預かり・おつり */
+  #summary {
+    display: grid; grid-template-columns: 1fr 1fr 1.15fr;
+    background: #fff; border-radius: 16px;
+    box-shadow: 0 1px 4px rgba(18,63,58,.10);
+    overflow: hidden;
+  }
+  .sumCell { padding: clamp(5px, 1dvh, 10px) 12px; text-align: right; }
+  .sumCell + .sumCell { border-left: 1px solid #e3eae6; }
+  .sumCell .lab { font-size: clamp(11px, 1.9vmin, 14px); font-weight: 700; color: #5c6f68; letter-spacing: .08em; }
+  .sumCell .val { font-size: clamp(20px, 3.9dvh, 34px); font-weight: 800; line-height: 1.15; white-space: nowrap; }
+  #sumChangeCell { background: #e7f3ee; }
+  #sumChangeCell .val { color: #0d6e4f; }
+  #sumChangeCell.short { background: #fbe9e2; }
+  #sumChangeCell.short .val { color: #b23a17; }
+  #sumChangeCell.short .lab { color: #b23a17; }
+
+  /* 金種 */
+  #denoms {
+    background: #fff; border-radius: 16px;
+    box-shadow: 0 1px 4px rgba(18,63,58,.10);
+    padding: 4px clamp(10px, 2vmin, 18px);
+    display: flex; flex-direction: column; justify-content: space-evenly;
+    flex: 1 1 auto; min-height: 0;
+  }
+  .denom {
+    flex: 1 1 0; min-height: 0;
+    display: grid; grid-template-columns: 1fr auto auto;
+    align-items: center; gap: 10px;
+    padding: 3px 0;
+  }
+  .denom + .denom { border-top: 1px solid #edf1ee; }
+  .denom .face { font-size: clamp(17px, 3vmin, 24px); font-weight: 800; }
+  .denom .face small { font-size: .62em; color: #5c6f68; font-weight: 700; margin-left: 6px; }
+  .denom .sub { min-width: 86px; text-align: right; color: #5c6f68; font-weight: 700; font-size: clamp(13px, 2.2vmin, 17px); }
+  .denomCtl { display: grid; grid-template-columns: 48px 52px 48px; align-items: center; }
+  .denomBtn {
+    width: 48px; height: clamp(40px, 5.2dvh, 50px);
+    border-radius: 12px; background: #e7f0ec; color: #123f3a;
+    font-size: 24px; font-weight: 800; display: grid; place-items: center; line-height: 1;
+  }
+  .denomBtn.plus { background: #123f3a; color: #fff; }
+  .denomBtn:disabled { opacity: .3; }
+  .denomCount { text-align: center; font-size: clamp(19px, 3.2vmin, 26px); font-weight: 800; }
+  .denomCount small { font-size: .55em; color: #5c6f68; font-weight: 700; }
+
+  /* アクション */
+  #actions { display: grid; grid-template-columns: 1fr 64px 1.5fr; gap: clamp(8px, 1.6vmin, 14px); }
+  .actBtn {
+    height: clamp(50px, 7dvh, 68px);
+    border-radius: 16px; font-size: clamp(17px, 3vmin, 24px); font-weight: 800;
+    display: grid; place-items: center;
+  }
+  #exactBtn { background: #fff; color: #123f3a; box-shadow: inset 0 0 0 2px #123f3a; }
+  #exactBtn:disabled { opacity: .35; }
+  #clearBtn { background: #e3eae6; color: #42554d; }
+  #completeBtn { background: #0d7a57; color: #fff; letter-spacing: .06em; }
+  #completeBtn:disabled { background: #b9c6c0; color: #eef2f0; }
+  #subActions { display: flex; justify-content: space-between; align-items: center; min-height: 0; height: 28px; }
+  #resetPeopleBtn { font-size: 13px; font-weight: 700; color: #5c6f68; padding: 4px 8px; min-height: 32px; }
+  #hint { font-size: 13px; color: #8a9a93; }
+
+  /* 履歴タブ */
+  #historyTab {
+    position: fixed; left: max(0px, calc(50% - 430px)); top: 50%; transform: translateY(-50%);
+    z-index: 30;
+    background: #123f3a; color: #fff;
+    writing-mode: vertical-rl;
+    padding: 16px 9px;
+    border-radius: 0 14px 14px 0;
+    font-size: 16px; font-weight: 800; letter-spacing: .3em;
+    box-shadow: 2px 2px 10px rgba(0,0,0,.25);
+    display: flex; align-items: center; gap: 8px;
+  }
+  #historyTab:active { transform: translateY(-50%) scale(.97); }
+  #historyBadge {
+    writing-mode: horizontal-tb;
+    background: #e8b64c; color: #3a2a05;
+    font-size: 12px; font-weight: 800; letter-spacing: 0;
+    min-width: 22px; height: 22px; border-radius: 11px;
+    display: grid; place-items: center; padding: 0 5px;
+  }
+
+  /* 履歴ドロワー */
+  #scrim {
+    position: fixed; inset: 0; background: rgba(10,25,22,.45);
+    z-index: 40; opacity: 0; pointer-events: none; transition: opacity .22s;
+  }
+  #scrim.open { opacity: 1; pointer-events: auto; }
+  #drawer {
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 41;
+    width: min(360px, 88vw);
+    background: #fbfcfb;
+    transform: translateX(-105%);
+    transition: transform .24s ease;
+    display: flex; flex-direction: column;
+    box-shadow: 4px 0 24px rgba(0,0,0,.25);
+  }
+  #drawer.open { transform: translateX(0); }
+  #drawerHead {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 18px 10px;
+  }
+  #drawerHead h2 { font-size: 20px; font-weight: 800; letter-spacing: .1em; }
+  #drawerClose {
+    width: 44px; height: 44px; border-radius: 12px;
+    background: #e7f0ec; font-size: 20px; font-weight: 800; color: #123f3a;
+    display: grid; place-items: center;
+  }
+  #drawerTotals {
+    margin: 0 18px 12px; padding: 12px 14px;
+    background: #123f3a; color: #f2f7f5; border-radius: 14px;
+  }
+  #salesTotal { font-size: 30px; font-weight: 800; line-height: 1.15; }
+  #salesTotal small { font-size: 13px; color: #a9cdc4; font-weight: 700; margin-right: 8px; }
+  #salesMeta { font-size: 14px; color: #cfe2da; font-weight: 700; margin-top: 2px; }
+  #salesBreakdown {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    margin-top: 10px; padding-top: 10px;
+    border-top: 1px solid rgba(242,247,245,.22);
+  }
+  .breakCell { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .breakLab { font-size: 13px; font-weight: 800; letter-spacing: .12em; }
+  .breakCell.adult .breakLab { color: #e8b64c; }
+  .breakCell.child .breakLab { color: #8fcbe8; }
+  .breakVal { font-size: 16px; font-weight: 800; white-space: nowrap; }
+  #historyList { flex: 1; overflow-y: auto; padding: 0 18px; -webkit-overflow-scrolling: touch; }
+  .histItem {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+    padding: 10px 2px; border-bottom: 1px solid #e7edea;
+  }
+  .histItem .main { font-size: 16px; font-weight: 700; }
+  .histItem .sub { font-size: 12px; color: #7d8f87; margin-top: 1px; }
+  .histItem .amt { font-size: 17px; font-weight: 800; white-space: nowrap; }
+  #historyEmpty { text-align: center; color: #8a9a93; padding: 36px 0; font-size: 15px; line-height: 1.8; }
+  #drawerFoot {
+    padding: 12px 18px max(16px, env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+    border-top: 1px solid #e7edea;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .footRow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .footBtn {
+    height: 48px; border-radius: 12px; font-weight: 800; font-size: 15px;
+    display: grid; place-items: center;
+  }
+  #undoBtn { background: #e7f0ec; color: #123f3a; }
+  #undoBtn:disabled { opacity: .35; }
+  #wipeBtn { background: #fbe9e2; color: #b23a17; }
+  #wipeBtn:disabled { opacity: .35; }
+  #wipeBtn.armed { background: #b23a17; color: #fff; }
+  #priceForm { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+  #priceForm label { font-size: 12px; font-weight: 700; color: #5c6f68; display: block; }
+  #priceForm input {
+    width: 100%; height: 48px; margin-top: 4px;
+    border: 2px solid #d5dfda; border-radius: 12px;
+    padding: 0 10px; font-size: 18px; font-weight: 800; text-align: right;
+    background: #fff; color: inherit;
+  }
+  #priceSave { height: 48px; padding: 0 16px; border-radius: 12px; background: #123f3a; color: #fff; font-weight: 800; }
+
+  /* 完了トースト */
+  #toast {
+    position: fixed; left: 50%; bottom: calc(24px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    transform: translate(-50%, 16px);
+    background: #17211e; color: #fff;
+    padding: 12px 22px; border-radius: 999px;
+    font-size: 16px; font-weight: 800;
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+    z-index: 50; white-space: nowrap;
+    box-shadow: 0 6px 20px rgba(0,0,0,.3);
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-width: 540px) {
+    .stepper { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+    .stepBtn { width: 44px; font-size: 24px; }
+    .denomCtl { grid-template-columns: 42px 44px 42px; }
+    .denomBtn { width: 42px; }
+    .denom .sub { min-width: 62px; }
+    .denom .face { font-size: 16px; }
+    .denom .face small { display: none; }
+    .sumCell { padding-left: 8px; padding-right: 8px; }
+    .sumCell .val { font-size: 19px; }
+    #people { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .person { min-width: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #drawer, #scrim, #toast { transition: none; }
+    button:active { transform: none; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- お客様用：合計と人数のみ、180度反転 -->
+  <section id="customer" aria-label="お客様用表示">
+    <div id="customerInner">
+      <div id="custLabel">合計</div>
+      <div id="custTotal" class="num">¥0</div>
+      <div id="custPeople">大人 0人 / 子供 0人 / 計 0人</div>
+    </div>
+  </section>
+
+  <!-- 店員用 -->
+  <section id="staff" aria-label="店員用操作画面">
+    <div id="staffHead">
+      <h1>店員用</h1>
+      <span id="storageNote"></span>
+    </div>
+
+    <div id="people">
+      <div class="person adult">
+        <div class="who"><b>大人</b><span class="price num" id="adultPrice">¥300</span></div>
+        <div class="stepper">
+          <button type="button" class="stepBtn" id="adultMinus" aria-label="大人を1人減らす">−</button>
+          <div class="count num"><span id="adultCount">0</span><small>人</small></div>
+          <button type="button" class="stepBtn" id="adultPlus" aria-label="大人を1人増やす">＋</button>
+        </div>
+      </div>
+      <div class="person child">
+        <div class="who"><b>子供</b><span class="price num" id="childPrice">¥100</span></div>
+        <div class="stepper">
+          <button type="button" class="stepBtn" id="childMinus" aria-label="子供を1人減らす">−</button>
+          <div class="count num"><span id="childCount">0</span><small>人</small></div>
+          <button type="button" class="stepBtn" id="childPlus" aria-label="子供を1人増やす">＋</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="summary" aria-live="polite">
+      <div class="sumCell">
+        <div class="lab">合計</div>
+        <div class="val num" id="sumTotal">¥0</div>
+      </div>
+      <div class="sumCell">
+        <div class="lab">お預かり</div>
+        <div class="val num" id="sumReceived">¥0</div>
+      </div>
+      <div class="sumCell" id="sumChangeCell">
+        <div class="lab" id="sumChangeLabel">おつり</div>
+        <div class="val num" id="sumChange">¥0</div>
+      </div>
+    </div>
+
+    <div id="denoms" aria-label="お預かり金種"></div>
+
+    <div id="actions">
+      <button type="button" class="actBtn" id="exactBtn">ちょうど</button>
+      <button type="button" class="actBtn" id="clearBtn" aria-label="お預かりを消去">C</button>
+      <button type="button" class="actBtn" id="completeBtn" disabled>会計完了</button>
+    </div>
+    <div id="subActions">
+      <button type="button" id="resetPeopleBtn">人数をリセット</button>
+      <span id="hint"></span>
+    </div>
+  </section>
+</div>
+
+<button type="button" id="historyTab" aria-label="履歴を開く">履歴<span id="historyBadge" class="num">0</span></button>
+
+<div id="scrim"></div>
+<aside id="drawer" aria-label="会計履歴" aria-hidden="true">
+  <div id="drawerHead">
+    <h2>履歴</h2>
+    <button type="button" id="drawerClose" aria-label="履歴を閉じる">✕</button>
+  </div>
+  <div id="drawerTotals">
+    <div id="salesTotal" class="num"><small>売上累計</small>¥0</div>
+    <div id="salesMeta">0組 ・ 計0人</div>
+    <div id="salesBreakdown">
+      <div class="breakCell adult">
+        <span class="breakLab">大人</span>
+        <span class="breakVal num" id="salesAdult">計0人 ¥0</span>
+      </div>
+      <div class="breakCell child">
+        <span class="breakLab">子供</span>
+        <span class="breakVal num" id="salesChild">計0人 ¥0</span>
+      </div>
+    </div>
+  </div>
+  <div id="historyList"></div>
+  <div id="drawerFoot">
+    <div class="footRow">
+      <button type="button" class="footBtn" id="undoBtn">直近を取消</button>
+      <button type="button" class="footBtn" id="wipeBtn">履歴を全消去</button>
+    </div>
+    <form id="priceForm">
+      <div>
+        <label for="priceAdult">大人料金（円）</label>
+        <input id="priceAdult" type="number" inputmode="numeric" min="0" step="10">
+      </div>
+      <div>
+        <label for="priceChild">子供料金（円）</label>
+        <input id="priceChild" type="number" inputmode="numeric" min="0" step="10">
+      </div>
+      <button type="submit" id="priceSave">料金変更</button>
+    </form>
+  </div>
+</aside>
+
+<div id="toast" role="status"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var STORAGE_KEY = "event-register-v1";
+  var DENOMS = [10000, 5000, 1000, 500, 100];
+  var DENOM_UNIT = { 10000: "枚", 5000: "枚", 1000: "枚", 500: "個", 100: "個" };
+
+  /* ---------- 状態 ---------- */
+  var prices = { adult: 300, child: 100 };
+  var history = []; // {adult, child, adultTotal, childTotal, total, received, change, at}
+  var adult = 0, child = 0;
+  var receivedCounts = {}; // 金種 -> 個数・枚数
+  var exactAdjust = 0;     // ちょうど時の端数（料金が100円単位でない場合）
+  DENOMS.forEach(function (d) { receivedCounts[d] = 0; });
+
+  /* ---------- 保存（localStorage、使えなければ画面内のみ） ---------- */
+  var storageOk = false;
+  try {
+    var probe = STORAGE_KEY + "-probe";
+    window.localStorage.setItem(probe, "1");
+    window.localStorage.removeItem(probe);
+    storageOk = true;
+  } catch (e) {
+    storageOk = false;
+  }
+
+  function save() {
+    if (!storageOk) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        prices: prices, history: history
+      }));
+    } catch (e) {
+      storageOk = false;
+      renderStorageNote();
+    }
+  }
+
+  function load() {
+    if (!storageOk) return;
+    try {
+      var raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      if (data && data.prices &&
+          isFinite(data.prices.adult) && isFinite(data.prices.child)) {
+        prices = {
+          adult: Math.max(0, Math.floor(data.prices.adult)),
+          child: Math.max(0, Math.floor(data.prices.child))
+        };
+      }
+      if (data && Array.isArray(data.history)) {
+        history = data.history.filter(function (h) {
+          return h && isFinite(h.adult) && isFinite(h.child) && isFinite(h.total);
+        });
+      }
+      // 内訳（大人分・子供分）が未記録の旧履歴は、読み込み時点の料金で確定させて保存し直す
+      // （以降の料金変更で過去の会計分が変わらないようにするため）
+      var migrated = false;
+      history.forEach(function (h) {
+        if (!isFinite(h.adultTotal) || !isFinite(h.childTotal)) {
+          var b = breakdownOf(h);
+          h.adultTotal = b.adult;
+          h.childTotal = b.child;
+          migrated = true;
+        }
+      });
+      if (migrated) save();
+    } catch (e) { /* 壊れた保存データは無視して初期値で開始 */ }
+  }
+
+  /* ---------- 要素 ---------- */
+  function $(id) { return document.getElementById(id); }
+  var els = {
+    custTotal: $("custTotal"), custPeople: $("custPeople"),
+    adultPrice: $("adultPrice"), childPrice: $("childPrice"),
+    adultCount: $("adultCount"), childCount: $("childCount"),
+    adultMinus: $("adultMinus"), adultPlus: $("adultPlus"),
+    childMinus: $("childMinus"), childPlus: $("childPlus"),
+    sumTotal: $("sumTotal"), sumReceived: $("sumReceived"),
+    sumChange: $("sumChange"), sumChangeLabel: $("sumChangeLabel"),
+    sumChangeCell: $("sumChangeCell"),
+    denoms: $("denoms"),
+    exactBtn: $("exactBtn"), clearBtn: $("clearBtn"), completeBtn: $("completeBtn"),
+    resetPeopleBtn: $("resetPeopleBtn"), hint: $("hint"),
+    storageNote: $("storageNote"),
+    historyTab: $("historyTab"), historyBadge: $("historyBadge"),
+    scrim: $("scrim"), drawer: $("drawer"), drawerClose: $("drawerClose"),
+    salesTotal: $("salesTotal"), salesMeta: $("salesMeta"),
+    salesAdult: $("salesAdult"), salesChild: $("salesChild"),
+    historyList: $("historyList"),
+    undoBtn: $("undoBtn"), wipeBtn: $("wipeBtn"),
+    priceForm: $("priceForm"), priceAdult: $("priceAdult"), priceChild: $("priceChild"),
+    toast: $("toast")
+  };
+
+  function yen(n) { return "¥" + n.toLocaleString("ja-JP"); }
+
+  /* ---------- 金種行の生成 ---------- */
+  var denomEls = {};
+  DENOMS.forEach(function (d) {
+    var row = document.createElement("div");
+    row.className = "denom";
+    row.innerHTML =
+      '<div class="face num">' + yen(d) + "<small>" + DENOM_UNIT[d] + "数</small></div>" +
+      '<div class="denomCtl">' +
+        '<button type="button" class="denomBtn minus" aria-label="' + yen(d) + 'を1つ減らす">−</button>' +
+        '<div class="denomCount num"><span class="n">0</span><small>' + DENOM_UNIT[d] + "</small></div>" +
+        '<button type="button" class="denomBtn plus" aria-label="' + yen(d) + 'を1つ増やす">＋</button>' +
+      "</div>" +
+      '<div class="sub num"></div>';
+    els.denoms.appendChild(row);
+    var minus = row.querySelector(".minus");
+    var plus = row.querySelector(".plus");
+    denomEls[d] = { minus: minus, plus: plus, n: row.querySelector(".n"), sub: row.querySelector(".sub") };
+    minus.addEventListener("click", function () {
+      if (receivedCounts[d] > 0) { receivedCounts[d]--; render(); }
+    });
+    plus.addEventListener("click", function () {
+      if (receivedCounts[d] < 99) { receivedCounts[d]++; render(); }
+    });
+  });
+
+  /* ---------- 計算 ---------- */
+  function total() { return adult * prices.adult + child * prices.child; }
+  function received() {
+    var sum = exactAdjust;
+    DENOMS.forEach(function (d) { sum += d * receivedCounts[d]; });
+    return sum;
+  }
+  // 1会計分の大人分・子供分の金額。会計時点の料金で記録された内訳を使い、
+  // 未記録の旧履歴だけ現在の料金から算出する（合計とは必ず一致させる）
+  function breakdownOf(h) {
+    if (isFinite(h.adultTotal) && isFinite(h.childTotal)) {
+      return { adult: h.adultTotal, child: h.childTotal };
+    }
+    if (h.adult === 0) return { adult: 0, child: h.total };
+    if (h.child === 0) return { adult: h.total, child: 0 };
+    var adultAmt = h.adult * prices.adult;
+    return { adult: adultAmt, child: h.total - adultAmt };
+  }
+
+  /* ---------- 描画 ---------- */
+  function renderStorageNote() {
+    if (storageOk) {
+      els.storageNote.textContent = "履歴は端末内に保存中";
+      els.storageNote.className = "";
+    } else {
+      els.storageNote.textContent = "※保存できない環境です（履歴は画面内のみ）";
+      els.storageNote.className = "warn";
+    }
+  }
+
+  function render() {
+    var t = total(), r = received(), diff = r - t, people = adult + child;
+
+    els.adultPrice.textContent = yen(prices.adult);
+    els.childPrice.textContent = yen(prices.child);
+    els.adultCount.textContent = adult;
+    els.childCount.textContent = child;
+    els.adultMinus.disabled = adult === 0;
+    els.childMinus.disabled = child === 0;
+    els.adultPlus.disabled = adult >= 99;
+    els.childPlus.disabled = child >= 99;
+
+    // お客様用（合計・人数のみ）
+    els.custTotal.textContent = yen(t);
+    els.custPeople.innerHTML =
+      "大人 " + adult + "人" +
+      '<span class="sep">/</span>子供 ' + child + "人" +
+      '<span class="sep">/</span>計 ' + people + "人";
+
+    // 店員用サマリー
+    els.sumTotal.textContent = yen(t);
+    els.sumReceived.textContent = yen(r);
+    if (t > 0 && diff < 0) {
+      els.sumChangeLabel.textContent = "不足";
+      els.sumChange.textContent = yen(-diff);
+      els.sumChangeCell.className = "sumCell short";
+    } else {
+      els.sumChangeLabel.textContent = "おつり";
+      els.sumChange.textContent = yen(Math.max(0, diff));
+      els.sumChangeCell.className = "sumCell";
+    }
+
+    DENOMS.forEach(function (d) {
+      var c = receivedCounts[d];
+      denomEls[d].n.textContent = c;
+      denomEls[d].sub.textContent = c > 0 ? yen(d * c) : "";
+      denomEls[d].minus.disabled = c === 0;
+      denomEls[d].plus.disabled = c >= 99;
+    });
+
+    els.exactBtn.disabled = t === 0;
+    els.completeBtn.disabled = !(t > 0 && diff >= 0);
+    els.hint.textContent =
+      t === 0 ? "人数を入力してください" :
+      diff < 0 ? "お預かりが不足しています" : "";
+  }
+
+  function renderHistory() {
+    var sales = 0, people = 0;
+    var adultPeople = 0, childPeople = 0, adultSales = 0, childSales = 0;
+    history.forEach(function (h) {
+      sales += h.total;
+      people += h.adult + h.child;
+      adultPeople += h.adult;
+      childPeople += h.child;
+      var b = breakdownOf(h);
+      adultSales += b.adult;
+      childSales += b.child;
+    });
+    els.salesTotal.innerHTML = "<small>売上累計</small>" + yen(sales);
+    els.salesMeta.textContent = history.length + "組 ・ 計" + people + "人";
+    els.salesAdult.textContent = "計" + adultPeople + "人 " + yen(adultSales);
+    els.salesChild.textContent = "計" + childPeople + "人 " + yen(childSales);
+    els.historyBadge.textContent = history.length;
+    els.undoBtn.disabled = history.length === 0;
+    els.wipeBtn.disabled = history.length === 0;
+
+    if (history.length === 0) {
+      els.historyList.innerHTML =
+        '<div id="historyEmpty">まだ会計がありません<br>会計完了するとここに記録されます</div>';
+      return;
+    }
+    var html = "";
+    for (var i = history.length - 1; i >= 0; i--) {
+      var h = history[i];
+      var time = "";
+      if (h.at) {
+        var dt = new Date(h.at);
+        if (!isNaN(dt.getTime())) {
+          time = ("0" + dt.getHours()).slice(-2) + ":" + ("0" + dt.getMinutes()).slice(-2);
+        }
+      }
+      html +=
+        '<div class="histItem"><div>' +
+          '<div class="main">' + (i + 1) + "組目　大" + h.adult + "小" + h.child +
+            "　計" + (h.adult + h.child) + "人</div>" +
+          (time ? '<div class="sub num">' + time + "</div>" : "") +
+        '</div><div class="amt num">' + yen(h.total) + "</div></div>";
+    }
+    els.historyList.innerHTML = html;
+  }
+
+  var toastTimer = null;
+  function toast(msg) {
+    els.toast.textContent = msg;
+    els.toast.className = "show";
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { els.toast.className = ""; }, 2200);
+  }
+
+  /* ---------- 操作 ---------- */
+  els.adultPlus.addEventListener("click", function () { if (adult < 99) { adult++; render(); } });
+  els.adultMinus.addEventListener("click", function () { if (adult > 0) { adult--; render(); } });
+  els.childPlus.addEventListener("click", function () { if (child < 99) { child++; render(); } });
+  els.childMinus.addEventListener("click", function () { if (child > 0) { child--; render(); } });
+
+  function clearReceived() {
+    DENOMS.forEach(function (d) { receivedCounts[d] = 0; });
+    exactAdjust = 0;
+  }
+  els.clearBtn.addEventListener("click", function () { clearReceived(); render(); });
+  els.resetPeopleBtn.addEventListener("click", function () {
+    adult = 0; child = 0; clearReceived(); render();
+  });
+
+  els.exactBtn.addEventListener("click", function () {
+    var rest = total();
+    clearReceived();
+    DENOMS.forEach(function (d) {
+      receivedCounts[d] = Math.floor(rest / d);
+      rest -= receivedCounts[d] * d;
+    });
+    exactAdjust = rest; // 100円未満の端数
+    render();
+  });
+
+  els.completeBtn.addEventListener("click", function () {
+    var t = total(), r = received();
+    if (!(t > 0 && r >= t)) return;
+    history.push({
+      adult: adult, child: child,
+      adultTotal: adult * prices.adult, childTotal: child * prices.child,
+      total: t,
+      received: r, change: r - t, at: Date.now()
+    });
+    var groupNo = history.length;
+    adult = 0; child = 0; clearReceived();
+    save();
+    render();
+    renderHistory();
+    toast(groupNo + "組目を記録しました");
+  });
+
+  /* ---------- ドロワー ---------- */
+  function setDrawer(open) {
+    els.drawer.className = open ? "open" : "";
+    els.scrim.className = open ? "open" : "";
+    els.drawer.setAttribute("aria-hidden", open ? "false" : "true");
+    if (!open) disarmWipe();
+  }
+  els.historyTab.addEventListener("click", function () { setDrawer(true); });
+  els.drawerClose.addEventListener("click", function () { setDrawer(false); });
+  els.scrim.addEventListener("click", function () { setDrawer(false); });
+
+  els.undoBtn.addEventListener("click", function () {
+    if (history.length === 0) return;
+    var removed = history.pop();
+    save();
+    renderHistory();
+    disarmWipe();
+    toast((history.length + 1) + "組目（大" + removed.adult + "小" + removed.child + "）を取り消しました");
+  });
+
+  var wipeArmed = false, wipeTimer = null;
+  function disarmWipe() {
+    wipeArmed = false;
+    els.wipeBtn.className = "footBtn";
+    els.wipeBtn.textContent = "履歴を全消去";
+    if (wipeTimer) { clearTimeout(wipeTimer); wipeTimer = null; }
+  }
+  els.wipeBtn.addEventListener("click", function () {
+    if (history.length === 0) return;
+    if (!wipeArmed) {
+      wipeArmed = true;
+      els.wipeBtn.className = "footBtn armed";
+      els.wipeBtn.textContent = "本当に全消去する";
+      wipeTimer = setTimeout(disarmWipe, 4000);
+      return;
+    }
+    history = [];
+    save();
+    renderHistory();
+    disarmWipe();
+    toast("履歴を全消去しました");
+  });
+
+  els.priceForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var a = parseInt(els.priceAdult.value, 10);
+    var c = parseInt(els.priceChild.value, 10);
+    if (!isFinite(a) || !isFinite(c) || a < 0 || c < 0) {
+      toast("料金は0以上の数字で入力してください");
+      return;
+    }
+    prices = { adult: a, child: c };
+    save();
+    render();
+    toast("料金を変更しました（大人" + yen(a) + "・子供" + yen(c) + "）");
+  });
+
+  /* ---------- 初期化 ---------- */
+  load();
+  els.priceAdult.value = prices.adult;
+  els.priceChild.value = prices.child;
+  renderStorageNote();
+  render();
+  renderHistory();
+})();
+</script>
+<script>
+  /* PWA: Service Worker登録（失敗してもレジは通常どおり動作する） */
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("./service-worker.js").catch(function () {
+        /* オフライン化できない環境（file://等）では何もしない */
+      });
+    });
+  }
+</script>
+</body>
+</html>
